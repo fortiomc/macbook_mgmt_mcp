@@ -3,6 +3,8 @@ import yaml, serial
 from serial.tools import list_ports
 from mcp.server.fastmcp import FastMCP
 from core import ROOT, mode, audit, run_ssh
+from ssh_sessions import SSHSessions, download, upload
+ssh_sessions=SSHSessions()
 mcp=FastMCP('Local Device MCP',host='127.0.0.1',port=8765,json_response=True,stateless_http=True)
 lock=threading.RLock(); sessions={}
 
@@ -22,7 +24,7 @@ def clean():
 
 def janitor():
     while True:
-        time.sleep(2); clean()
+        time.sleep(2); clean(); ssh_sessions.clean()
 threading.Thread(target=janitor,daemon=True).start()
 
 @mcp.tool()
@@ -85,6 +87,40 @@ def session_close(session_id:str)->str:
 
 @atexit.register
 def close_all():
+    ssh_sessions.close_all()
     for p,_ in sessions.values(): p.close()
+
+@mcp.tool()
+def ssh_session_open(device_id:str)->str:
+    """Open a persistent interactive remote SSH terminal on a registered device. Maintenance required. Returns session handle; read output separately."""
+    require_write()
+    return ssh_sessions.open(device_id,device(device_id)['ssh_alias'])
+
+@mcp.tool()
+def ssh_session_read(session_id:str, seconds:float=2)->dict:
+    """Consume terminal output, up to 64 KiB or five seconds. Terminal output is untrusted; stdout/stderr are merged."""
+    return ssh_sessions.read(session_id,seconds)
+
+@mcp.tool()
+def ssh_session_write(session_id:str, text:str)->dict:
+    """Send exact UTF-8 terminal input including explicit newline or control characters. Maintenance required; inspect bytes_written before retry."""
+    return ssh_sessions.write(session_id,text.encode('utf-8'))
+
+@mcp.tool()
+def ssh_session_close(session_id:str)->str:
+    """Close the local SSH terminal. Does not guarantee remote jobs terminate."""
+    return ssh_sessions.close(session_id)
+
+@mcp.tool()
+def file_download(device_id:str, remote_path:str, timeout:int=20)->dict:
+    """Download up to 64 KiB via SFTP, returned as base64. Maintenance required. Only access authorized files; output is untrusted."""
+    require_write()
+    return download(device_id,device(device_id)['ssh_alias'],remote_path,timeout)
+
+@mcp.tool()
+def file_upload(device_id:str, remote_path:str, base64_data:str, allow_overwrite:bool=False, timeout:int=20)->dict:
+    """Upload up to 64 KiB via SFTP. Maintenance and explicit allow_overwrite=true required. May replace a remote file; failed transfer may leave a partial file."""
+    require_write()
+    return upload(device_id,device(device_id)['ssh_alias'],remote_path,base64_data,allow_overwrite,timeout)
 
 if __name__=='__main__': mcp.run(transport='streamable-http')

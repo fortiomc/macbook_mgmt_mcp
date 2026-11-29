@@ -7,9 +7,9 @@ def call(method, params, id):
     if 'error' in data: raise RuntimeError(data['error'])
     return data['result']
 def main():
-    info=call('initialize',dict(protocolVersion='2025-03-26',capabilities={},clientInfo=dict(name='devmcp-test',version='0.2.1')),1)
+    info=call('initialize',dict(protocolVersion='2025-03-26',capabilities={},clientInfo=dict(name='devmcp-test',version='0.3.0')),1)
     tools=call('tools/list',{},2)
-    expected={'list_devices','ssh_read','ssh_exec','serial_list','serial_open','serial_read','serial_write','session_close'}
+    expected={'list_devices','ssh_read','ssh_exec','serial_list','serial_open','serial_read','serial_write','session_close','ssh_session_open','ssh_session_read','ssh_session_write','ssh_session_close','file_download','file_upload'}
     actual={t['name'] for t in tools['tools']}
     if not expected<=actual: raise RuntimeError('Missing tools: '+str(expected-actual))
     result=call('tools/call',dict(name='list_devices',arguments={}),3)
