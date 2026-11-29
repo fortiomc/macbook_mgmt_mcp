@@ -1,0 +1,18 @@
+import json
+from urllib.request import Request, urlopen
+URL='http://127.0.0.1:8765/mcp'
+def call(method, params, id):
+    req=Request(URL,data=json.dumps(dict(jsonrpc='2.0',id=id,method=method,params=params)).encode(),headers={'Content-Type':'application/json','Accept':'application/json, text/event-stream','MCP-Protocol-Version':'2025-03-26'})
+    with urlopen(req,timeout=5) as r: data=json.load(r)
+    if 'error' in data: raise RuntimeError(data['error'])
+    return data['result']
+def main():
+    info=call('initialize',dict(protocolVersion='2025-03-26',capabilities={},clientInfo=dict(name='devmcp-test',version='0.2.0')),1)
+    tools=call('tools/list',{},2)
+    expected={'list_devices','ssh_read','ssh_exec','serial_list','serial_open','serial_read','serial_write','session_close'}
+    actual={t['name'] for t in tools['tools']}
+    if not expected<=actual: raise RuntimeError('Missing tools: '+str(expected-actual))
+    result=call('tools/call',dict(name='list_devices',arguments={}),3)
+    if result.get('isError'): raise RuntimeError(result)
+    print('PASS: initialize, tools/list, list_devices')
+if __name__=='__main__': main()

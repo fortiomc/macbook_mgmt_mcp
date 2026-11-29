@@ -1,0 +1,5 @@
+#!/bin/bash
+set -euo pipefail
+export CONTROL_PLANE_API_KEY="$(/usr/bin/security find-generic-password -a "$USER" -s macbook-mgmt-runtime -w)"
+[[ -n "$CONTROL_PLANE_API_KEY" ]] || exit 1
+exec "$1" run --profile macbook-mgmt --health.listen-addr 127.0.0.1:8082

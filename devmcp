@@ -1,13 +1,61 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
+domain="gui/$(id -u)"
+server=local.device.mcp
+tunnel=local.device.mcp.tunnel
+agent() { echo "$HOME/Library/LaunchAgents/$1.plist"; }
+loaded() { launchctl print "$domain/$1" >/dev/null 2>&1; }
+start_agent() { if ! loaded "$1"; then launchctl bootstrap "$domain" "$(agent "$1")"; fi; }
+stop_agent() { if loaded "$1"; then launchctl bootout "$domain/$1"; fi; }
+wait_http() {
+ local url="$1"
+ for ((i=0;i<20;i++)); do
+   if curl -fsS --max-time 2 "$url" >/dev/null 2>&1; then return 0; fi
+   sleep 1
+ done
+ echo "Not ready: $url" >&2; return 1
+}
+test_mcp() { .venv/bin/python smoke_test.py; }
 case "${1:-}" in
- start) launchctl load "$HOME/Library/LaunchAgents/local.device.mcp.plist" ;;
- stop) launchctl unload "$HOME/Library/LaunchAgents/local.device.mcp.plist" ;;
- restart) "$0" stop || true; "$0" start ;;
- status) launchctl list local.device.mcp; lsof -nP -iTCP:8765 -sTCP:LISTEN ;;
- logs) tail -n 100 server.log audit.jsonl 2>/dev/null || true ;;
+ start)
+   if ! loaded "$tunnel" && lsof -nP -iTCP:8082 -sTCP:LISTEN >/dev/null 2>&1; then
+     echo 'Port 8082 already in use. Stop the old macbook-mgmt screen first.' >&2; exit 1
+   fi
+   /usr/bin/security find-generic-password -a "$USER" -s macbook-mgmt-runtime >/dev/null 2>&1 || { echo 'Create macbook-mgmt-runtime in Keychain first.' >&2; exit 1; }
+   start_agent "$server"
+   for ((i=0;i<20;i++)); do if test_mcp >/dev/null 2>&1; then break; fi; sleep 1; done
+   test_mcp
+   start_agent "$tunnel"
+   wait_http http://127.0.0.1:8082/readyz
+   ;;
+ stop) rm -f mode.json; stop_agent "$tunnel"; stop_agent "$server" ;;
+ restart) "$0" stop; "$0" start ;;
+ status)
+   for label in "$server" "$tunnel"; do
+     echo "=== $label ==="
+     launchctl print "$domain/$label" 2>/dev/null | grep -E 'state =|pid =|last exit code' || true
+   done
+   echo '=== listeners ==='
+   lsof -nP -iTCP:8765 -sTCP:LISTEN || true
+   lsof -nP -iTCP:8082 -sTCP:LISTEN || true
+   echo '=== mode ==='
+   .venv/bin/python -c 'from core import mode; print(mode())'
+   curl -fsS --max-time 3 http://127.0.0.1:8082/readyz || true
+   ;;
+ doctor)
+   .venv/bin/python -m unittest discover -v
+   test_mcp
+   CONTROL_PLANE_API_KEY="$(/usr/bin/security find-generic-password -a "$USER" -s macbook-mgmt-runtime -w)" tunnel-client doctor --profile macbook-mgmt --explain
+   ;;
+ test) test_mcp ;;
+ logs) tail -n 100 server.log tunnel.log audit.jsonl 2>/dev/null || true ;;
  devices) cat devices.yaml ;;
- mode) case "${2:-}" in readonly) rm -f mode.json;; maintenance) umask 077; .venv/bin/python -c 'import json,time; print(json.dumps({"mode":"maintenance","expires":time.time()+900}))' > mode.tmp; mv mode.tmp mode.json;; *) .venv/bin/python -c 'from core import mode; print(mode())';; esac ;;
- *) echo 'devmcp start|stop|restart|status|logs|devices|mode [readonly|maintenance]' ;;
+ version) cat VERSION ;;
+ mode) case "${2:-}" in
+ readonly) rm -f mode.json ;;
+ maintenance) umask 077; .venv/bin/python -c 'import json,time; print(json.dumps({"mode":"maintenance","expires":time.time()+900}))' > mode.tmp; mv mode.tmp mode.json ;;
+ *) .venv/bin/python -c 'from core import mode; print(mode())' ;;
+ esac ;;
+ *) echo 'devmcp start|stop|restart|status|doctor|test|logs|devices|version|mode [readonly|maintenance]' ;;
 esac
