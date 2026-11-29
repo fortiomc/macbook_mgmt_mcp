@@ -1,4 +1,4 @@
-import json
+import json, sys
 from urllib.request import Request, urlopen
 URL='http://127.0.0.1:8765/mcp'
 def call(method, params, id):
@@ -7,7 +7,7 @@ def call(method, params, id):
     if 'error' in data: raise RuntimeError(data['error'])
     return data['result']
 def main():
-    info=call('initialize',dict(protocolVersion='2025-03-26',capabilities={},clientInfo=dict(name='devmcp-test',version='0.2.0')),1)
+    info=call('initialize',dict(protocolVersion='2025-03-26',capabilities={},clientInfo=dict(name='devmcp-test',version='0.2.1')),1)
     tools=call('tools/list',{},2)
     expected={'list_devices','ssh_read','ssh_exec','serial_list','serial_open','serial_read','serial_write','session_close'}
     actual={t['name'] for t in tools['tools']}
@@ -15,4 +15,9 @@ def main():
     result=call('tools/call',dict(name='list_devices',arguments={}),3)
     if result.get('isError'): raise RuntimeError(result)
     print('PASS: initialize, tools/list, list_devices')
-if __name__=='__main__': main()
+if __name__=='__main__':
+    try:
+        main()
+    except Exception as exc:
+        print(f'FAIL: MCP smoke test: {exc}', file=sys.stderr)
+        sys.exit(1)

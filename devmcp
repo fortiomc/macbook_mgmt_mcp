@@ -17,20 +17,64 @@ wait_http() {
  echo "Not ready: $url" >&2; return 1
 }
 test_mcp() { .venv/bin/python smoke_test.py; }
+agent_pid() { launchctl print "$domain/$1" 2>/dev/null | awk '/^[[:space:]]*pid = [0-9]+/ {print $3; exit}'; }
+port_owned() {
+ local pid listeners
+ pid="$(agent_pid "$1")" || return 1
+ listeners="$(lsof -tiTCP:"$2" -sTCP:LISTEN 2>/dev/null || true)"
+ [[ -n "$pid" && "$listeners" == "$pid" ]]
+}
+check_port() {
+ if lsof -tiTCP:"$2" -sTCP:LISTEN >/dev/null 2>&1 && ! port_owned "$1" "$2"; then
+   echo "FAIL: port $2 occupied by unmanaged process; inspect with lsof -nP -iTCP:$2 -sTCP:LISTEN" >&2
+   return 1
+ fi
+}
+preflight() {
+ check_port "$server" 8765 || return 1
+ check_port "$tunnel" 8082 || return 1
+ [[ -x .venv/bin/python && -x run-tunnel ]] || { echo 'Run ./install.sh first' >&2; return 1; }
+ [[ -f "$(agent "$server")" && -f "$(agent "$tunnel")" ]] || { echo 'Missing LaunchAgent plist' >&2; return 1; }
+ /usr/bin/security find-generic-password -a "$USER" -s macbook-mgmt-runtime -w >/dev/null || return 1
+}
+wait_free() {
+ local port="$1"
+ for ((i=0;i<20;i++)); do
+   if ! lsof -tiTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then return 0; fi
+   sleep 1
+ done
+ echo "FAIL: port $port did not become free" >&2; return 1
+}
+wait_mcp() {
+ for ((i=0;i<20;i++)); do
+   if port_owned "$server" 8765 && test_mcp >/dev/null 2>&1; then test_mcp; return $?; fi
+   sleep 1
+ done
+ echo 'FAIL: managed MCP not ready; inspect server.log' >&2; return 1
+}
+start_stack() {
+ local new_server=0 new_tunnel=0
+ if ! loaded "$server"; then new_server=1; fi
+ if ! loaded "$tunnel"; then new_tunnel=1; fi
+ if start_agent "$server" && wait_mcp && start_agent "$tunnel" && wait_http http://127.0.0.1:8082/readyz && port_owned "$tunnel" 8082; then
+   echo 'PASS: managed MCP and tunnel ready'; return 0
+ fi
+ echo 'FAIL: startup incomplete; unloading agents newly loaded by this attempt' >&2
+ if [[ "$new_tunnel" == 1 ]]; then stop_agent "$tunnel" || true; fi
+ if [[ "$new_server" == 1 ]]; then stop_agent "$server" || true; fi
+ return 1
+}
+stop_stack() {
+ rm -f mode.json
+ stop_agent "$tunnel" || return 1
+ stop_agent "$server" || return 1
+ wait_free 8082 || return 1
+ wait_free 8765 || return 1
+}
 case "${1:-}" in
- start)
-   if ! loaded "$tunnel" && lsof -nP -iTCP:8082 -sTCP:LISTEN >/dev/null 2>&1; then
-     echo 'Port 8082 already in use. Stop the old macbook-mgmt screen first.' >&2; exit 1
-   fi
-   /usr/bin/security find-generic-password -a "$USER" -s macbook-mgmt-runtime >/dev/null 2>&1 || { echo 'Create macbook-mgmt-runtime in Keychain first.' >&2; exit 1; }
-   start_agent "$server"
-   for ((i=0;i<20;i++)); do if test_mcp >/dev/null 2>&1; then break; fi; sleep 1; done
-   test_mcp
-   start_agent "$tunnel"
-   wait_http http://127.0.0.1:8082/readyz
-   ;;
- stop) rm -f mode.json; stop_agent "$tunnel"; stop_agent "$server" ;;
- restart) "$0" stop; "$0" start ;;
+ start) preflight; start_stack ;;
+ stop) stop_stack ;;
+ restart) preflight; stop_stack; start_stack ;;
  status)
    for label in "$server" "$tunnel"; do
      echo "=== $label ==="
@@ -41,12 +85,16 @@ case "${1:-}" in
    lsof -nP -iTCP:8082 -sTCP:LISTEN || true
    echo '=== mode ==='
    .venv/bin/python -c 'from core import mode; print(mode())'
-   curl -fsS --max-time 3 http://127.0.0.1:8082/readyz || true
+   if port_owned "$server" 8765 && test_mcp && port_owned "$tunnel" 8082 && curl -fsS --max-time 3 http://127.0.0.1:8082/readyz; then
+     printf '\nPASS: managed stack ready\n'
+   else
+     echo 'FAIL: managed stack not ready' >&2; exit 1
+   fi
    ;;
  doctor)
    .venv/bin/python -m unittest discover -v
-   test_mcp
-   CONTROL_PLANE_API_KEY="$(/usr/bin/security find-generic-password -a "$USER" -s macbook-mgmt-runtime -w)" tunnel-client doctor --profile macbook-mgmt --explain
+   "$0" status
+   CONTROL_PLANE_API_KEY="$(/usr/bin/security find-generic-password -a "$USER" -s macbook-mgmt-runtime -w)" tunnel-client doctor --profile macbook-mgmt --health.listen-addr 127.0.0.1:0 --explain
    ;;
  test) test_mcp ;;
  logs) tail -n 100 server.log tunnel.log audit.jsonl 2>/dev/null || true ;;
