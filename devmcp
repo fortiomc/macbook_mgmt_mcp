@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+case "${1:-}" in
+ start) launchctl load "$HOME/Library/LaunchAgents/local.device.mcp.plist" ;;
+ stop) launchctl unload "$HOME/Library/LaunchAgents/local.device.mcp.plist" ;;
+ restart) "$0" stop || true; "$0" start ;;
+ status) launchctl list local.device.mcp; lsof -nP -iTCP:8765 -sTCP:LISTEN ;;
+ logs) tail -n 100 server.log audit.jsonl 2>/dev/null || true ;;
+ devices) cat devices.yaml ;;
+ mode) case "${2:-}" in readonly) rm -f mode.json;; maintenance) umask 077; .venv/bin/python -c 'import json,time; print(json.dumps({"mode":"maintenance","expires":time.time()+900}))' > mode.tmp; mv mode.tmp mode.json;; *) .venv/bin/python -c 'from core import mode; print(mode())';; esac ;;
+ *) echo 'devmcp start|stop|restart|status|logs|devices|mode [readonly|maintenance]' ;;
+esac

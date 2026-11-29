@@ -1,0 +1,15 @@
+devices:
+  linux-example:
+    ssh_alias: devmcp-linux
+    read_commands:
+      uptime: 'uptime'
+      memory: 'free -m'
+      kernel: 'uname -a'
+      logs: 'journalctl -n 100 --no-pager'
+  mikrotik-example:
+    ssh_alias: devmcp-router
+    read_commands:
+      resources: '/system resource print'
+      interfaces: '/interface print'
+serial: {}
+# Example: console: {port: /dev/cu.usbserial-123, baud: 115200}
