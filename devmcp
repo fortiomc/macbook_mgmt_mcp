@@ -6,16 +6,23 @@ server=local.device.mcp
 tunnel=local.device.mcp.tunnel
 agent() { echo "$HOME/Library/LaunchAgents/$1.plist"; }
 loaded() { launchctl print "$domain/$1" >/dev/null 2>&1; }
-start_agent() { if ! loaded "$1"; then launchctl bootstrap "$domain" "$(agent "$1")"; fi; }
-stop_agent() { if loaded "$1"; then launchctl bootout "$domain/$1"; fi; }
-wait_http() {
- local url="$1"
- for ((i=0;i<20;i++)); do
-   if curl -fsS --max-time 2 "$url" >/dev/null 2>&1; then return 0; fi
-   sleep 1
- done
- echo "Not ready: $url" >&2; return 1
+start_agent() {
+ local label="$1" force="${2:-0}"
+ if ! loaded "$label"; then
+   launchctl bootstrap "$domain" "$(agent "$label")" || return 1
+   # Explicitly request launch even if RunAtLoad is delayed. No -k here.
+   launchctl kickstart "$domain/$label" || return 1
+ elif [[ "$force" == 1 ]]; then
+   launchctl kickstart -k "$domain/$label" || return 1
+ elif [[ -z "$(agent_pid "$label")" ]]; then
+   launchctl kickstart "$domain/$label" || return 1
+ fi
 }
+stop_agent() { if loaded "$1"; then launchctl bootout "$domain/$1"; fi; }
+startup_timeout="${DEVMCP_STARTUP_TIMEOUT:-60}"
+if ! [[ "$startup_timeout" =~ ^[1-9][0-9]{0,2}$ ]]; then
+ echo 'FAIL: DEVMCP_STARTUP_TIMEOUT must be 1..999 seconds' >&2; exit 2
+fi
 test_mcp() { .venv/bin/python smoke_test.py; }
 agent_pid() { launchctl print "$domain/$1" 2>/dev/null | awk '/^[[:space:]]*pid = [0-9]+/ {print $3; exit}'; }
 port_owned() {
@@ -35,6 +42,8 @@ preflight() {
  check_port "$tunnel" 8082 || return 1
  [[ -x .venv/bin/python && -x run-tunnel ]] || { echo 'Run ./install.sh first' >&2; return 1; }
  [[ -f "$(agent "$server")" && -f "$(agent "$tunnel")" ]] || { echo 'Missing LaunchAgent plist' >&2; return 1; }
+ plutil -lint "$(agent "$server")" "$(agent "$tunnel")" >/dev/null || return 1
+ .venv/bin/python -c 'import server; server.config()' || return 1
  /usr/bin/security find-generic-password -a "$USER" -s macbook-mgmt-runtime -w >/dev/null || return 1
 }
 wait_free() {
@@ -45,24 +54,56 @@ wait_free() {
  done
  echo "FAIL: port $port did not become free" >&2; return 1
 }
-wait_mcp() {
- for ((i=0;i<20;i++)); do
-   if port_owned "$server" 8765 && test_mcp >/dev/null 2>&1; then test_mcp; return $?; fi
+diagnose() {
+ local label="$1" logfile="$2" port="$3"
+ echo "=== $label ===" >&2
+ launchctl print "$domain/$label" >&2 || true
+ lsof -nP -iTCP:"$port" -sTCP:LISTEN >&2 || true
+ echo "=== $logfile (last 25 lines) ===" >&2
+ tail -n 25 "$logfile" >&2 || true
+}
+wait_ready() {
+ local label="$1" port="$2" oldpid="$3" logfile="$4"
+ local deadline=$((SECONDS+startup_timeout)) pid output="No readiness probe yet"
+ while (( SECONDS < deadline )); do
+   pid="$(agent_pid "$label" || true)"
+   if [[ -z "$pid" ]]; then
+     output="LaunchAgent has no PID"
+   elif [[ "$pid" == "$oldpid" ]]; then
+     output="Waiting for previous PID $oldpid to exit"
+   elif ! port_owned "$label" "$port"; then
+     output="PID $pid does not own listener $port"
+   else
+     if [[ "$port" == 8765 ]]; then
+       if output="$(test_mcp 2>&1)"; then printf '%s\n' "$output"; return 0; fi
+     else
+       if output="$(curl -fsS --max-time 2 http://127.0.0.1:8082/readyz 2>&1)"; then
+         printf 'PASS: tunnel ready (%s)\n' "$output"; return 0
+       fi
+     fi
+   fi
    sleep 1
  done
- echo 'FAIL: managed MCP not ready; inspect server.log' >&2; return 1
+ printf 'FAIL: %s readiness: %s\n' "$label" "$output" >&2
+ diagnose "$label" "$logfile" "$port"
+ return 1
 }
 start_stack() {
- local new_server=0 new_tunnel=0
- if ! loaded "$server"; then new_server=1; fi
- if ! loaded "$tunnel"; then new_tunnel=1; fi
- if start_agent "$server" && wait_mcp && start_agent "$tunnel" && wait_http http://127.0.0.1:8082/readyz && port_owned "$tunnel" 8082; then
-   echo 'PASS: managed MCP and tunnel ready'; return 0
+ local force="${1:-0}" old_server="" old_tunnel=""
+ if [[ "$force" == 1 ]]; then
+   rm -f mode.json || return 1
+   old_server="$(agent_pid "$server" || true)"
+   old_tunnel="$(agent_pid "$tunnel" || true)"
  fi
- echo 'FAIL: startup incomplete; unloading agents newly loaded by this attempt' >&2
- if [[ "$new_tunnel" == 1 ]]; then stop_agent "$tunnel" || true; fi
- if [[ "$new_server" == 1 ]]; then stop_agent "$server" || true; fi
- return 1
+ if ! start_agent "$server" "$force"; then
+   diagnose "$server" server.log 8765; return 1
+ fi
+ wait_ready "$server" 8765 "$old_server" server.log || return 1
+ if ! start_agent "$tunnel" "$force"; then
+   diagnose "$tunnel" tunnel.log 8082; return 1
+ fi
+ wait_ready "$tunnel" 8082 "$old_tunnel" tunnel.log || return 1
+ echo 'PASS: managed MCP and tunnel ready'
 }
 stop_stack() {
  rm -f mode.json
@@ -74,7 +115,7 @@ stop_stack() {
 case "${1:-}" in
  start) preflight; start_stack ;;
  stop) stop_stack ;;
- restart) preflight; stop_stack; start_stack ;;
+ restart) preflight; start_stack 1 ;;
  status)
    for label in "$server" "$tunnel"; do
      echo "=== $label ==="
