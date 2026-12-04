@@ -125,7 +125,7 @@ case "${1:-}" in
    lsof -nP -iTCP:8765 -sTCP:LISTEN || true
    lsof -nP -iTCP:8082 -sTCP:LISTEN || true
    echo '=== mode ==='
-   .venv/bin/python -c 'from core import mode; print(mode())'
+   .venv/bin/python mode_cli.py
    if port_owned "$server" 8765 && test_mcp && port_owned "$tunnel" 8082 && curl -fsS --max-time 3 http://127.0.0.1:8082/readyz; then
      printf '\nPASS: managed stack ready\n'
    else
@@ -141,10 +141,6 @@ case "${1:-}" in
  logs) tail -n 100 server.log tunnel.log audit.jsonl 2>/dev/null || true ;;
  devices) cat devices.yaml ;;
  version) cat VERSION ;;
- mode) case "${2:-}" in
- readonly) rm -f mode.json ;;
- maintenance) umask 077; .venv/bin/python -c 'import json,time; print(json.dumps({"mode":"maintenance","expires":time.time()+900}))' > mode.tmp; mv mode.tmp mode.json ;;
- *) .venv/bin/python -c 'from core import mode; print(mode())' ;;
- esac ;;
- *) echo 'devmcp start|stop|restart|status|doctor|test|logs|devices|version|mode [readonly|maintenance]' ;;
+ mode) shift; .venv/bin/python mode_cli.py "$@" ;;
+ *) echo 'devmcp start|stop|restart|status|doctor|test|logs|devices|version|mode [readonly|maintenance [minutes]]' ;;
 esac
