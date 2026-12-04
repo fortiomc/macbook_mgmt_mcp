@@ -1,12 +1,27 @@
-import json, os, pathlib, re, subprocess, tempfile, time
+import json, math, os, pathlib, re, subprocess, tempfile, time
 ROOT = pathlib.Path(__file__).resolve().parent
 
-def mode():
+MAX_MAINTENANCE_MINUTES = 480
+DEFAULT_MAINTENANCE_MINUTES = 480
+
+def maintenance_expiry(now=None):
+    """Return the active local lease expiry, or None (fail closed)."""
+    if now is None:
+        now = time.time()
     try:
-        data=json.loads((ROOT/'mode.json').read_text())
-        if data['mode']=='maintenance' and time.time()<data['expires']: return 'maintenance'
-    except (OSError, ValueError, KeyError, TypeError): pass
-    return 'readonly'
+        data = json.loads((ROOT / 'mode.json').read_text())
+        expires = data['expires']
+        if (data['mode'] == 'maintenance'
+                and type(expires) in (int, float)
+                and math.isfinite(expires)
+                and 0 < expires - now <= MAX_MAINTENANCE_MINUTES * 60):
+            return expires
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
+        pass
+    return None
+
+def mode():
+    return 'maintenance' if maintenance_expiry() is not None else 'readonly'
 
 def audit(action, target, outcome):
     fd=os.open(ROOT/'audit.jsonl',os.O_WRONLY|os.O_CREAT|os.O_APPEND,0o600)
