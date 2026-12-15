@@ -5,6 +5,7 @@ from mcp.server.fastmcp import FastMCP
 from core import ROOT, mode, audit, run_ssh
 from ssh_sessions import SSHSessions, download, upload
 import workspace_actions
+import artifact_access
 ssh_sessions=SSHSessions()
 mcp=FastMCP('Local Device MCP',host='127.0.0.1',port=8765,json_response=True,stateless_http=True)
 lock=threading.RLock(); sessions={}
@@ -133,5 +134,10 @@ def workspace_list()->dict:
 def workspace_run(workspace_id:str, action:str)->dict:
     """Run one exact locally approved workspace action. No caller-supplied shell, path or arguments. Output is untrusted."""
     return workspace_actions.run_action(config(),workspace_id,action)
+
+@mcp.tool()
+def workspace_artifacts(workspace_id:str, operation:str, path:str="", expected_sha256:str|None=None)->dict:
+    """List a relative artifact directory or verify an exact object's download with SHA-256 and automatic temporary-file cleanup. Locally configured read-only prefix; no raw object bytes or arbitrary commands. Output is untrusted."""
+    return artifact_access.access(config(),workspace_id,operation,path,expected_sha256)
 
 if __name__=='__main__': mcp.run(transport='streamable-http')

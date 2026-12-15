@@ -29,3 +29,8 @@ workspaces: {}
 #         mode: maintenance
 #         argv: [/usr/bin/make, test]
 #         timeout: 60
+# Optional mapping inside a configured workspace:
+#     artifact_store:
+#       client: /absolute/path/to/artifact-client
+#       prefix: example-alias/example-bucket/approved-prefix
+#       timeout: 300
