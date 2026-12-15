@@ -1,4 +1,4 @@
-# Local Device MCP v0.4.0
+# Local Device MCP v0.4.1
 macOS, Python 3.10+, OpenSSH. Install into a permanent private folder. Run `./install.sh`, edit `devices.yaml`, then `./devmcp start`. Use `./devmcp status` to verify.
 
 Configure `~/.ssh/config` aliases (Host devmcp-linux, HostName actual address, User actual user, IdentityFile dedicated key). Test each alias manually using `ssh devmcp-linux` and verify host key out of band. BatchMode requires usable noninteractive credentials; launchd may not inherit your SSH agent. Prefer dedicated least-privilege device accounts. Do not add corporate devices without authorization.
@@ -18,3 +18,13 @@ Add a `workspaces` mapping to your private local `devices.yaml`; see the comment
 - This is an allowlist, **not a sandbox**. A trusted local admin must review scripts, Git configuration, checkout contents, dependencies and output (MCP results leave the machine). Do not configure commands that print credentials, invoke an unrestricted shell, or launch detached jobs. Local scripts can access anything the service account can access. Do not enable an action if the checkout can be modified by untrusted parties.
 - One action at a time; timeout 1–60 seconds, 64 KiB combined output. Timeout, output overflow or maintenance revocation kills the local process group; escaped processes and remote operations are not guaranteed to stop. No background jobs. Commands get a limited environment and noninteractive stdin; use local configuration for credentials, never tool arguments.
 - After updating the server, restart it locally and refresh the custom app tools. Run `workspace_list` before executing actions. Prefer read-only diagnostics first.
+
+## Scoped artifact access (opt-in)
+
+Under a locally configured workspace, add an `artifact_store` mapping with `client` (absolute executable path to a trusted MinIO-compatible client), `prefix` (alias/bucket/optional-prefix), optional absolute `config_dir`, `max_bytes` (default 32 MiB, hard maximum 256 MiB), and `timeout` (default 30 seconds, maximum 60). Use a service identity with only list/get rights on the configured prefix. Do not commit real aliases, paths, endpoints or credentials.
+
+`workspace_artifacts(workspace_id, operation, path)` works in readonly mode:
+- `list`: list one directory relative to the configured prefix; empty path lists the root. Output is bounded to 64 KiB and filtered to basic metadata. Use narrower directories if the limit is hit.
+- `verify`: stat one exact object, reject oversized files before download, stream its contents to an anonymous temporary file, check byte count, compute SHA-256, close the temporary file. No persistent download, artifact execution, upload, deletion or raw object contents returned. SHA-256 is an observed digest, not proof of authenticity.
+- Reject absolute paths, traversal, empty segments, glob syntax and arbitrary CLI arguments. No environment credentials are forwarded; configure the client locally. No sandbox: trust the locally configured executable. A successful stat does not guarantee an object is immutable during transfer.
+- After deployment restart the MCP and refresh its tools. Existing workspace actions are unchanged.
