@@ -6,6 +6,7 @@ from core import ROOT, mode, audit, run_ssh
 from ssh_sessions import SSHSessions, download, upload
 import workspace_actions
 import artifact_access
+import bench_control
 ssh_sessions=SSHSessions()
 mcp=FastMCP('Local Device MCP',host='127.0.0.1',port=8765,json_response=True,stateless_http=True)
 lock=threading.RLock(); sessions={}
@@ -28,6 +29,7 @@ def janitor():
     while True:
         time.sleep(2); clean(); ssh_sessions.clean()
 threading.Thread(target=janitor,daemon=True).start()
+threading.Thread(target=bench_control.janitor,daemon=True).start()
 
 @mcp.tool()
 def list_devices()->dict:
@@ -139,5 +141,15 @@ def workspace_run(workspace_id:str, action:str)->dict:
 def workspace_artifacts(workspace_id:str, operation:str, path:str="", expected_sha256:str|None=None)->dict:
     """List a relative artifact directory or verify an exact object's download with SHA-256 and automatic temporary-file cleanup. Locally configured read-only prefix; no raw object bytes or arbitrary commands. Output is untrusted."""
     return artifact_access.access(config(),workspace_id,operation,path,expected_sha256)
+
+@mcp.tool()
+def workspace_bench(workspace_id:str, place:str, operation:str, session_id:str="", purpose:str="", seconds:int=300)->dict:
+    """Native Labgrid status, reserve, acquire, renew, check, release or cancel. Only locally approved shared places; reservation and ownership are tied to the returned session ID. Maintenance required for booking. Never force takeover. No hardware I/O."""
+    return bench_control.control(config(),workspace_id,place,operation,session_id,purpose,seconds)
+
+@mcp.tool()
+def workspace_bench_run(workspace_id:str, place:str, session_id:str, action:str)->dict:
+    """Run a locally configured bench action only while its exact session owns an unexpired managed lease. No caller-supplied command or target. Stops local process on loss; remote work may need manual verification."""
+    return bench_control.run_owned(config(),workspace_id,place,session_id,action)
 
 if __name__=='__main__': mcp.run(transport='streamable-http')

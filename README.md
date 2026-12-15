@@ -1,4 +1,4 @@
-# Local Device MCP v0.4.1
+# Local Device MCP v0.5.0
 macOS, Python 3.10+, OpenSSH. Install into a permanent private folder. Run `./install.sh`, edit `devices.yaml`, then `./devmcp start`. Use `./devmcp status` to verify.
 
 Configure `~/.ssh/config` aliases (Host devmcp-linux, HostName actual address, User actual user, IdentityFile dedicated key). Test each alias manually using `ssh devmcp-linux` and verify host key out of band. BatchMode requires usable noninteractive credentials; launchd may not inherit your SSH agent. Prefer dedicated least-privilege device accounts. Do not add corporate devices without authorization.
@@ -28,3 +28,12 @@ Under a locally configured workspace, add an `artifact_store` mapping with `clie
 - `verify`: stat one exact object, stream its contents to an anonymous temporary file without an artificial file-size cap, check byte count, compute SHA-256, compare with an optional trusted expected SHA-256, and close the temporary file. The transfer is bounded by the object size, available disk space and configured timeout; the MCP transport may impose a shorter request timeout. No persistent download, artifact execution, upload, deletion or raw object contents returned. SHA-256 is an observed digest, not proof of authenticity.
 - Reject absolute paths, traversal, empty segments, glob syntax and arbitrary CLI arguments. No environment credentials are forwarded; configure the client locally. No sandbox: trust the locally configured executable. A successful stat does not guarantee an object is immutable during transfer.
 - After deployment restart the MCP and refresh its tools. Existing workspace actions are unchanged.
+
+## Managed bench booking (opt-in; experimental)
+
+Configure a workspace's `bench_farm` with the locally reviewed farm's absolute `client`, `python` and `hold` (lg-hold, adjacent lgplace.py), `coordinator` and `places` allowlist. No farm-specific names, addresses or credentials belong in this public repo.
+
+- `workspace_bench`: status; reserve (exact shared place, standard priority, explicit purpose, 30–3600 s local duration); acquire only after allocation; check; renew local duration; release/cancel. Use the returned session_id. Native wait refreshes the queue while the local session remains authorized. Never force release or take over another holder.
+- Uses the official lg-hold with a 45 s renewable server lease and a local sleeper that exits on local deadline, maintenance expiry/revocation or MCP process death. A server crash before lease tags are applied can still strand an untagged lock; inspect the real coordinator. Queue and handles are not restored on restart.
+- `workspace_bench_run`: exact locally configured maintenance actions marked `bench_place: <approved-place>`; the regular workspace_run refuses these. Checks live holder, lease ID and deadline before/during/after execution and injects the session identity. No generic bench SSH/UART or arbitrary caller command; do not register benches as generic devices or unguarded actions. Local admin must use the farm's own bench command checks and approved recovery procedures. No hardware actions are enabled by default.
+- Lease checks are advisory, not a security boundary or target-change approval. Stop on loss; a killed local SSH process does not guarantee remote jobs stopped. Do not release or resume after an uncertain device operation until a person verifies safe state. Farm monitoring can lag coordinator state. No remote infrastructure changes are made.
