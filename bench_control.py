@@ -50,7 +50,7 @@ def _env(settings, user=None, host=None, token=None):
     if user is not None:
         env.update(LG_USERNAME=user, LG_HOSTNAME=host)
     if token:
-        env["LG_TOKEN"] = token
+        env.update(LG_TOKEN=token, LG_RESERVATION=token)
     return env
 
 
@@ -70,6 +70,21 @@ def _cli(settings, *args, session=None, timeout=CLI_TIMEOUT, waiting=False):
     if len(result.stdout) > 65536:
         raise RuntimeError("Labgrid response exceeds limit")
     return result.stdout
+
+
+def _parse_reservation_export(raw):
+    """Parse documented --shell output as data, never execute it."""
+    values = {}
+    for line in raw.splitlines():
+        if not line.strip():
+            continue
+        match = re.fullmatch(r"export (LG_TOKEN|LG_RESERVATION)=([A-Z0-9]{10})", line.strip())
+        if not match or match.group(1) in values:
+            raise RuntimeError("Unknown reservation token; reservation will expire")
+        values[match.group(1)] = match.group(2)
+    if not values or len(set(values.values())) != 1:
+        raise RuntimeError("Unknown reservation token; reservation will expire")
+    return next(iter(values.values()))
 
 
 def _parse_place(place, raw):
@@ -265,11 +280,8 @@ def control(config, workspace_id, place, operation, session_id="", purpose="", s
             session = Session(workspace_id, place, settings, purpose, _duration(seconds))
             SESSIONS[workspace_id] = session
             try:
-                out = _cli(settings, "reserve", f"name={place}", "pool=shared", session=session)
-                match = re.search(r"(?m)^token: ([A-Z0-9]{10})$", out)
-                if not match:
-                    raise RuntimeError("Unknown reservation token; reservation will expire")
-                session.token = match.group(1)
+                out = _cli(settings, "reserve", "--shell", f"name={place}", "pool=shared", session=session)
+                session.token = _parse_reservation_export(out)
                 _active(session)
                 core.audit("bench_reserve", workspace_id, place)
                 return _status(settings, place, session)
