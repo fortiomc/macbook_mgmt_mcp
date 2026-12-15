@@ -13,3 +13,19 @@ devices:
       interfaces: '/interface print'
 serial: {}
 # Example: console: {port: /dev/cu.usbserial-123, baud: 115200}
+
+# Optional local workspace actions. No workspaces are enabled by default.
+workspaces: {}
+# Example (replace root locally; never commit your real devices.yaml):
+# workspaces:
+#   example:
+#     root: /absolute/path/to/checkout
+#     actions:
+#       status:
+#         mode: readonly
+#         argv: [/usr/bin/git, --no-optional-locks, status, --short]
+#         timeout: 15
+#       tests:
+#         mode: maintenance
+#         argv: [/usr/bin/make, test]
+#         timeout: 60

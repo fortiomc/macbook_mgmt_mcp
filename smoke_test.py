@@ -9,12 +9,14 @@ def call(method, params, id):
 def main():
     info=call('initialize',dict(protocolVersion='2025-03-26',capabilities={},clientInfo=dict(name='devmcp-test',version='0.3.0')),1)
     tools=call('tools/list',{},2)
-    expected={'list_devices','ssh_read','ssh_exec','serial_list','serial_open','serial_read','serial_write','session_close','ssh_session_open','ssh_session_read','ssh_session_write','ssh_session_close','file_download','file_upload'}
+    expected={'list_devices','ssh_read','ssh_exec','serial_list','serial_open','serial_read','serial_write','session_close','ssh_session_open','ssh_session_read','ssh_session_write','ssh_session_close','file_download','file_upload','workspace_list','workspace_run'}
     actual={t['name'] for t in tools['tools']}
     if not expected<=actual: raise RuntimeError('Missing tools: '+str(expected-actual))
     result=call('tools/call',dict(name='list_devices',arguments={}),3)
     if result.get('isError'): raise RuntimeError(result)
-    print('PASS: initialize, tools/list, list_devices')
+    workspace=call('tools/call',dict(name='workspace_list',arguments={}),4)
+    if workspace.get('isError'): raise RuntimeError(workspace)
+    print('PASS: initialize, tools/list, list_devices, workspace_list')
 if __name__=='__main__':
     try:
         main()

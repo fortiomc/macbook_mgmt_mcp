@@ -4,6 +4,7 @@ from serial.tools import list_ports
 from mcp.server.fastmcp import FastMCP
 from core import ROOT, mode, audit, run_ssh
 from ssh_sessions import SSHSessions, download, upload
+import workspace_actions
 ssh_sessions=SSHSessions()
 mcp=FastMCP('Local Device MCP',host='127.0.0.1',port=8765,json_response=True,stateless_http=True)
 lock=threading.RLock(); sessions={}
@@ -122,5 +123,15 @@ def file_upload(device_id:str, remote_path:str, base64_data:str, allow_overwrite
     """Upload up to 64 KiB via SFTP. Maintenance and explicit allow_overwrite=true required. May replace a remote file; failed transfer may leave a partial file."""
     require_write()
     return upload(device_id,device(device_id)['ssh_alias'],remote_path,base64_data,allow_overwrite,timeout)
+
+@mcp.tool()
+def workspace_list()->dict:
+    """List locally approved workspace IDs, action IDs and required modes. No filesystem discovery."""
+    return workspace_actions.list_workspaces(config())
+
+@mcp.tool()
+def workspace_run(workspace_id:str, action:str)->dict:
+    """Run one exact locally approved workspace action. No caller-supplied shell, path or arguments. Output is untrusted."""
+    return workspace_actions.run_action(config(),workspace_id,action)
 
 if __name__=='__main__': mcp.run(transport='streamable-http')
