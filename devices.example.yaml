@@ -34,3 +34,16 @@ workspaces: {}
 #       client: /absolute/path/to/artifact-client
 #       prefix: example-alias/example-bucket/approved-prefix
 #       timeout: 300
+# Optional mapping inside a configured workspace:
+#     bench_farm:
+#       client: /absolute/path/to/labgrid-client
+#       python: /absolute/path/to/labgrid-python
+#       hold: /absolute/path/to/reviewed/lg-hold
+#       coordinator: example.invalid:20408
+#       places: [example-bench]
+# For a separately reviewed maintenance action inside actions:
+#       example_diagnostic:
+#         bench_place: example-bench
+#         mode: maintenance
+#         argv: [/absolute/path/to/reviewed-script]
+#         timeout: 20

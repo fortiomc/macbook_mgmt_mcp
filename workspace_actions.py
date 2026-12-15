@@ -48,8 +48,12 @@ def _stop(process):
     process.wait()
 
 
-def run_action(config, workspace_id, action):
+def run_action(config, workspace_id, action, *, bench_guard=None, bench_env=None):
     workspace, spec = _entry(config, workspace_id, action)
+    if spec.get("bench_place") is not None and bench_guard is None:
+        raise PermissionError("Bench action requires workspace_bench_run and a valid lease")
+    if bench_guard is not None and spec.get("bench_place") is None:
+        raise PermissionError("Action is not a bench action")
     access = spec.get("mode", "maintenance")
     if access not in ("readonly", "maintenance"):
         raise ValueError("Invalid action mode")
@@ -79,6 +83,9 @@ def run_action(config, workspace_id, action):
         env = {k: os.environ[k] for k in ("HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "SSH_AUTH_SOCK") if k in os.environ}
         env.update(PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
                    GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0", PAGER="cat", GIT_PAGER="cat")
+        if bench_guard is not None:
+            bench_guard()
+            env.update(bench_env)
         core.audit("workspace_run", workspace_id, action)
         with subprocess.Popen(argv, cwd=root, env=env, stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -86,6 +93,7 @@ def run_action(config, workspace_id, action):
             buffers = {"stdout": bytearray(), "stderr": bytearray()}
             deadline = time.monotonic() + timeout
             reason = None
+            next_guard = time.monotonic() + 2
             try:
                 with selectors.DefaultSelector() as selector:
                     selector.register(process.stdout, selectors.EVENT_READ, "stdout")
@@ -94,6 +102,9 @@ def run_action(config, workspace_id, action):
                         if access == "maintenance" and core.mode() != "maintenance":
                             reason = "maintenance_revoked"
                             break
+                        if bench_guard is not None and time.monotonic() >= next_guard:
+                            bench_guard()
+                            next_guard = time.monotonic() + 2
                         remaining = deadline - time.monotonic()
                         if remaining <= 0:
                             reason = "timeout"
@@ -115,6 +126,8 @@ def run_action(config, workspace_id, action):
                         _stop(process)
                     else:
                         process.wait()
+                        if bench_guard is not None:
+                            bench_guard()
             except BaseException:
                 _stop(process)
                 raise
