@@ -33,5 +33,4 @@ workspaces: {}
 #     artifact_store:
 #       client: /absolute/path/to/artifact-client
 #       prefix: example-alias/example-bucket/approved-prefix
-#       max_bytes: 33554432
-#       timeout: 45
+#       timeout: 300

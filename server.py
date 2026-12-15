@@ -136,8 +136,8 @@ def workspace_run(workspace_id:str, action:str)->dict:
     return workspace_actions.run_action(config(),workspace_id,action)
 
 @mcp.tool()
-def workspace_artifacts(workspace_id:str, operation:str, path:str="")->dict:
+def workspace_artifacts(workspace_id:str, operation:str, path:str="", expected_sha256:str|None=None)->dict:
     """List a relative artifact directory or verify an exact object's download with SHA-256 and automatic temporary-file cleanup. Locally configured read-only prefix; no raw object bytes or arbitrary commands. Output is untrusted."""
-    return artifact_access.access(config(),workspace_id,operation,path)
+    return artifact_access.access(config(),workspace_id,operation,path,expected_sha256)
 
 if __name__=='__main__': mcp.run(transport='streamable-http')

@@ -13,7 +13,6 @@ import core
 import workspace_actions as wa
 
 MAX_LIST = 65536
-HARD_MAX_BYTES = 256 * 1024 * 1024
 
 
 def _path(value, empty=False):
@@ -42,13 +41,10 @@ def _settings(config, workspace_id):
         if not directory.is_absolute() or not directory.is_dir():
             raise ValueError("Invalid configured client directory")
         argv += ["--config-dir", str(directory)]
-    limit = spec.get("max_bytes", 32 * 1024 * 1024)
-    if type(limit) is not int or not 1 <= limit <= HARD_MAX_BYTES:
-        raise ValueError("Invalid configured artifact size limit")
-    timeout = spec.get("timeout", 30)
-    if type(timeout) is not int or not 1 <= timeout <= 60:
+    timeout = spec.get("timeout", 300)
+    if type(timeout) is not int or timeout <= 0:
         raise ValueError("Invalid configured timeout")
-    return argv, prefix, limit, timeout
+    return argv, prefix, timeout
 
 
 def _run(argv, deadline, limit, sink=None):
@@ -77,7 +73,7 @@ def _run(argv, deadline, limit, sink=None):
                         if key.data:
                             count += len(chunk)
                             if count > limit:
-                                raise ValueError("Artifact output exceeds configured limit")
+                                raise ValueError("Artifact output exceeds expected size or metadata limit")
                             if sink is None:
                                 data.extend(chunk)
                             else:
@@ -104,11 +100,14 @@ def _records(raw):
     return records
 
 
-def access(config, workspace_id, operation, path=""):
+def access(config, workspace_id, operation, path="", expected_sha256=None):
     if operation not in ("list", "verify"):
         raise ValueError("Only list and verify are supported")
     relative = _path(path, empty=operation == "list")
-    argv, prefix, limit, timeout = _settings(config, workspace_id)
+    if expected_sha256 is not None and (operation != "verify" or not isinstance(expected_sha256, str)
+            or not re.fullmatch(r"[0-9a-fA-F]{64}", expected_sha256)):
+        raise ValueError("Invalid expected SHA-256")
+    argv, prefix, timeout = _settings(config, workspace_id)
     target = prefix + ("/" + relative if relative else "")
     if not wa.LOCK.acquire(blocking=False):
         raise RuntimeError("Another workspace action is running")
@@ -128,8 +127,8 @@ def access(config, workspace_id, operation, path=""):
         if len(records) != 1:
             raise ValueError("Expected exactly one artifact")
         size = records[0].get("size")
-        if type(size) is not int or not 0 <= size <= limit:
-            raise ValueError("Artifact size is unknown or exceeds configured limit")
+        if type(size) is not int or size < 0:
+            raise ValueError("Artifact size is unknown or invalid")
         # POSIX TemporaryFile is unlinked and cannot be supplied by the caller.
         # Bytes are never returned over MCP and no artifact is executed.
         with tempfile.TemporaryFile(mode="w+b") as temp:
@@ -145,7 +144,11 @@ def access(config, workspace_id, operation, path=""):
                 if not chunk:
                     break
                 digest.update(chunk)
-            result = {"path": relative, "bytes": received, "sha256": digest.hexdigest()}
+            checksum = digest.hexdigest()
+            if expected_sha256 is not None and checksum != expected_sha256.lower():
+                raise ValueError("SHA-256 does not match expected checksum")
+            result = {"path": relative, "bytes": received, "sha256": checksum,
+                      "size_matches": True, "sha256_matches": True if expected_sha256 is not None else None}
         result["temporary_file_closed"] = True
         core.audit("artifact_verified", workspace_id, result)
         return result

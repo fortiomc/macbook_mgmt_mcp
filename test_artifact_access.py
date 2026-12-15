@@ -14,7 +14,7 @@ import artifact_access as aa
 class ArtifactTests(unittest.TestCase):
     def setUp(self):
         self.config = {"workspaces": {"demo": {"artifact_store": {
-            "client": sys.executable, "prefix": "alias/bucket/root", "max_bytes": 16
+            "client": sys.executable, "prefix": "alias/bucket/root"
         }}}}
         self.audit = patch("core.audit").start()
         self.addCleanup(patch.stopall)
@@ -51,8 +51,8 @@ class ArtifactTests(unittest.TestCase):
         self.assertEqual(result["bytes"], 3)
         self.assertTrue(result["temporary_file_closed"])
 
-    def test_size_limit_and_mismatch(self):
-        for size in (17, -1, None, True):
+    def test_invalid_size_and_mismatch(self):
+        for size in (-1, None, True):
             raw = json.dumps({"status": "success", "size": size}).encode()
             with patch.object(aa, "_run", return_value=(raw, len(raw))) as call:
                 with self.assertRaises(ValueError):
@@ -62,6 +62,28 @@ class ArtifactTests(unittest.TestCase):
         with patch.object(aa, "_run", side_effect=[(raw, len(raw)), (b"", 2)]):
             with self.assertRaises(ValueError):
                 aa.access(self.config, "demo", "verify", "file")
+
+    def test_large_size_not_rejected_before_transfer(self):
+        size = 2 * 1024 * 1024 * 1024
+        raw = json.dumps({"status": "success", "size": size}).encode()
+        with patch.object(aa, "_run", side_effect=[(raw, len(raw)), (b"", 0)]) as call:
+            with self.assertRaisesRegex(ValueError, "Downloaded size"):
+                aa.access(self.config, "demo", "verify", "large.img")
+            self.assertEqual(call.call_count, 2)
+            self.assertEqual(call.call_args.args[2], size)
+
+    def test_expected_checksum(self):
+        raw = b'{"status":"success","size":3}'
+        def run(argv, deadline, limit, sink=None):
+            if sink is None:
+                return raw, len(raw)
+            sink.write(b"abc")
+            return b"", 3
+        with patch.object(aa, "_run", side_effect=run):
+            result = aa.access(self.config, "demo", "verify", "file", hashlib.sha256(b"abc").hexdigest())
+            self.assertTrue(result["sha256_matches"])
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                aa.access(self.config, "demo", "verify", "file", "0" * 64)
 
     def test_actual_process_bounded(self):
         cmd = [sys.executable, "-c", "print('abc', end='')"]

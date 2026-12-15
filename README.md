@@ -21,10 +21,10 @@ Add a `workspaces` mapping to your private local `devices.yaml`; see the comment
 
 ## Scoped artifact access (opt-in)
 
-Under a locally configured workspace, add an `artifact_store` mapping with `client` (absolute executable path to a trusted MinIO-compatible client), `prefix` (alias/bucket/optional-prefix), optional absolute `config_dir`, `max_bytes` (default 32 MiB, hard maximum 256 MiB), and `timeout` (default 30 seconds, maximum 60). Use a service identity with only list/get rights on the configured prefix. Do not commit real aliases, paths, endpoints or credentials.
+Under a locally configured workspace, add an `artifact_store` mapping with `client` (absolute executable path to a trusted MinIO-compatible client), `prefix` (alias/bucket/optional-prefix), optional absolute `config_dir`, and `timeout` in seconds (default 300, positive integer). Use a service identity with only list/get rights on the configured prefix. Do not commit real aliases, paths, endpoints or credentials.
 
-`workspace_artifacts(workspace_id, operation, path)` works in readonly mode:
+`workspace_artifacts(workspace_id, operation, path, expected_sha256=None)` works in readonly mode:
 - `list`: list one directory relative to the configured prefix; empty path lists the root. Output is bounded to 64 KiB and filtered to basic metadata. Use narrower directories if the limit is hit.
-- `verify`: stat one exact object, reject oversized files before download, stream its contents to an anonymous temporary file, check byte count, compute SHA-256, close the temporary file. No persistent download, artifact execution, upload, deletion or raw object contents returned. SHA-256 is an observed digest, not proof of authenticity.
+- `verify`: stat one exact object, stream its contents to an anonymous temporary file without an artificial file-size cap, check byte count, compute SHA-256, compare with an optional trusted expected SHA-256, and close the temporary file. The transfer is bounded by the object size, available disk space and configured timeout; the MCP transport may impose a shorter request timeout. No persistent download, artifact execution, upload, deletion or raw object contents returned. SHA-256 is an observed digest, not proof of authenticity.
 - Reject absolute paths, traversal, empty segments, glob syntax and arbitrary CLI arguments. No environment credentials are forwarded; configure the client locally. No sandbox: trust the locally configured executable. A successful stat does not guarantee an object is immutable during transfer.
 - After deployment restart the MCP and refresh its tools. Existing workspace actions are unchanged.
