@@ -35,6 +35,59 @@ class BenchTests(unittest.TestCase):
                 bc._parse_place("bench-test", raw)
         self.assertIsNone(bc._parse_place("bench-test", "Place 'bench-test':\n  acquired: None\n")["holder"])
 
+    def test_reservation_export_formats(self):
+        token = "ABCDEFGHIJ"
+        for raw in (
+            "export LG_TOKEN=ABCDEFGHIJ\n",
+            "export LG_RESERVATION=ABCDEFGHIJ\n",
+            "export LG_RESERVATION=ABCDEFGHIJ\nexport LG_TOKEN=ABCDEFGHIJ\n",
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(bc._parse_reservation_export(raw), token)
+        for raw in (
+            "", "export LG_TOKEN=short", "export LG_TOKEN=ABCDEFGHIJ; echo bad",
+            "export LG_RESERVATION=ABCDEFGHIJ\nexport LG_TOKEN=ZZZZZZZZZZ\n",
+            "export LG_TOKEN=ABCDEFGHIJ\nexport LG_TOKEN=ABCDEFGHIJ\n",
+            "export LG_TOKEN=$(echo ABCDEFGHIJ)",
+        ):
+            with self.subTest(raw=raw), self.assertRaises(RuntimeError):
+                bc._parse_reservation_export(raw)
+
+    def test_native_reserve_and_cancel(self):
+        s = self.session
+        token = "ABCDEFGHIJ"
+        place = {"holder": None, "tags": {"pool": "shared"},
+                 "reservation": token, "comment": ""}
+        queue = f"Reservation '{token}':\n  owner: {s.identity}\n  id:    {token}\n  state: allocated\n  allocations:\n    main: bench-test\n"
+        calls = []
+        def cli(settings, *args, **kwargs):
+            calls.append(args)
+            if args[0] == "reserve":
+                self.assertEqual(args, ("reserve", "--shell", "name=bench-test", "pool=shared"))
+                return "export LG_RESERVATION=ABCDEFGHIJ\nexport LG_TOKEN=ABCDEFGHIJ\n"
+            if args[0] == "reservations":
+                return queue if not any(c[0] == "cancel-reservation" for c in calls) else ""
+            if args[0] == "cancel-reservation":
+                self.assertEqual(args, ("cancel-reservation", token))
+                place["reservation"] = None
+                return ""
+            self.fail(f"Unexpected CLI call: {args[0]}")
+        with patch.object(bc, "Session", return_value=s), patch.object(bc, "_show", return_value=place), patch.object(bc, "_cli", side_effect=cli):
+            result = bc.control(self.cfg, "demo", "bench-test", "reserve", purpose="test")
+            self.assertEqual(result["own_reservation"], "allocated")
+            self.assertEqual(result["state"], "reserved")
+            self.assertNotIn("token", result["queue"][0])
+            self.assertEqual(s.token, token)
+            result = bc.control(self.cfg, "demo", "bench-test", "cancel", s.handle)
+            self.assertEqual(result["state"], "free")
+            self.assertEqual(result["queue"], [])
+            self.assertNotIn("demo", bc.SESSIONS)
+
+    def test_reservation_environment(self):
+        env = bc._env(self.settings, self.session.user, self.session.host, "ABCDEFGHIJ")
+        self.assertEqual(env["LG_TOKEN"], "ABCDEFGHIJ")
+        self.assertEqual(env["LG_RESERVATION"], "ABCDEFGHIJ")
+
     def test_guard(self):
         s = self.session
         s.proc = Mock()
