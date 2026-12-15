@@ -1,4 +1,4 @@
-# Local Device MCP v0.5.0
+# Local Device MCP v0.5.1
 macOS, Python 3.10+, OpenSSH. Install into a permanent private folder. Run `./install.sh`, edit `devices.yaml`, then `./devmcp start`. Use `./devmcp status` to verify.
 
 Configure `~/.ssh/config` aliases (Host devmcp-linux, HostName actual address, User actual user, IdentityFile dedicated key). Test each alias manually using `ssh devmcp-linux` and verify host key out of band. BatchMode requires usable noninteractive credentials; launchd may not inherit your SSH agent. Prefer dedicated least-privilege device accounts. Do not add corporate devices without authorization.
