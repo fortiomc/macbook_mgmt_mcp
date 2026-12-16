@@ -31,6 +31,48 @@ For longer general-purpose local jobs, a trusted local administrator can explici
 - No maintenance extension, new local shell, bench operation, external publication or credential access. No automatic job retry. Existing normal actions and bench guard remain unchanged.
 - Update and test locally before enabling. Restart MCP and refresh app tools; restart revokes maintenance.
 
+### Local deployment acceptance
+
+The unit tests do not prove a deployed MCP works. To exercise the actual loopback MCP endpoint, create a private, empty directory at `~/.devmcp-synthetic` and locally review and add the following **separate** workspace to your existing private configuration. Replace the Python path with the absolute path to this installation's virtualenv interpreter. Do not register these actions inside a real workspace.
+
+```yaml
+# Under workspaces:
+synthetic:
+  root: /absolute/home/.devmcp-synthetic
+  actions:
+    progress:
+      mode: maintenance
+      job: true
+      argv:
+        - /absolute/install/.venv/bin/python
+        - -u
+        - -c
+        - "import time; [(print(f'Phase {i}/6'), time.sleep(5)) for i in range(1,7)]; print('DONE')"
+      timeout: 60
+    cancel_test:
+      mode: maintenance
+      job: true
+      argv: [/bin/sleep, "120"]
+      timeout: 180
+```
+
+After local configuration review, restart the server and explicitly grant a short maintenance lease. Run `./devmcp test` and `.venv/bin/python acceptance_workspace_jobs.py` from the installation directory. The latter checks exact local fixture definitions, filesystem capacity, job progress, successful completion and acknowledged cancellation followed by terminal state. It never installs fixtures or enables maintenance. Do not retry a failed start blindly: if a handle was not returned, inspect the server locally. Remove the synthetic registration when no longer needed; restart only after confirming no active jobs.
+
+Optional generic diagnostics for an existing trusted workspace can be explicitly added under its local `actions` mapping:
+
+```yaml
+root_path:
+  mode: readonly
+  argv: [/bin/pwd, -P]
+  timeout: 5
+checkout_size_kib:
+  mode: readonly
+  argv: [/usr/bin/du, -sk, "."]
+  timeout: 60
+```
+
+The first discloses the canonical path to MCP clients; the second reports allocated disk usage in KiB, not the amount needed for a future checkout. Review privacy and filesystem cost before enabling either action. Large directories may time out. No diagnostic is enabled by default; no caller-controlled paths or new tools are required.
+
 ## Scoped artifact access (opt-in)
 
 Under a locally configured workspace, add an `artifact_store` mapping with `client` (absolute executable path to a trusted MinIO-compatible client), `prefix` (alias/bucket/optional-prefix), optional absolute `config_dir`, and `timeout` in seconds (default 300, positive integer). Use a service identity with only list/get rights on the configured prefix. Do not commit real aliases, paths, endpoints or credentials.
