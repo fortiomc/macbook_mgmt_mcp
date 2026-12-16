@@ -87,6 +87,8 @@ def _supervise(parent, timeout, expiry, mode_root, argv):
     # The supervisor and its command share the private process group created
     # by the server. If the server disappears, or the local lease expires,
     # kill that group, including this supervisor. No detached commands.
+    if os.getpgrp() != os.getpid():
+        raise RuntimeError("Supervisor must be its process group leader")
     core.ROOT = pathlib.Path(mode_root)
     deadline = time.monotonic() + timeout
 
