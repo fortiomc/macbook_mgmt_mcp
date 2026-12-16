@@ -33,7 +33,7 @@ def list_workspaces(config):
     for name, workspace in config.get("workspaces", {}).items():
         _id(name)
         result[name] = {
-            "actions": { _id(key): {"mode": value.get("mode", "maintenance")}
+            "actions": { _id(key): {"mode": value.get("mode", "maintenance"), **({"job": True} if value.get("job") is True else {})}
                          for key, value in workspace.get("actions", {}).items() }
         }
     return {"mode": core.mode(), "workspaces": result}
@@ -50,6 +50,8 @@ def _stop(process):
 
 def run_action(config, workspace_id, action, *, bench_guard=None, bench_env=None):
     workspace, spec = _entry(config, workspace_id, action)
+    if spec.get("job") is True:
+        raise PermissionError("Managed job requires workspace_job start")
     if spec.get("bench_place") is not None and bench_guard is None:
         raise PermissionError("Bench action requires workspace_bench_run and a valid lease")
     if bench_guard is not None and spec.get("bench_place") is None:

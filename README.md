@@ -1,4 +1,4 @@
-# Local Device MCP v0.5.1
+# Local Device MCP v0.6.0
 macOS, Python 3.10+, OpenSSH. Install into a permanent private folder. Run `./install.sh`, edit `devices.yaml`, then `./devmcp start`. Use `./devmcp status` to verify.
 
 Configure `~/.ssh/config` aliases (Host devmcp-linux, HostName actual address, User actual user, IdentityFile dedicated key). Test each alias manually using `ssh devmcp-linux` and verify host key out of band. BatchMode requires usable noninteractive credentials; launchd may not inherit your SSH agent. Prefer dedicated least-privilege device accounts. Do not add corporate devices without authorization.
@@ -16,8 +16,20 @@ Add a `workspaces` mapping to your private local `devices.yaml`; see the comment
 - `workspace_list` lists configured workspace/action IDs and modes without exposing command lines or paths.
 - `workspace_run(workspace_id, action)` runs exactly the locally configured argv in its configured directory; there are no remote parameters, arbitrary commands, shell strings or paths. Use absolute executables. The action defaults to maintenance; only mark actions readonly after reviewing their actual effects and outputs.
 - This is an allowlist, **not a sandbox**. A trusted local admin must review scripts, Git configuration, checkout contents, dependencies and output (MCP results leave the machine). Do not configure commands that print credentials, invoke an unrestricted shell, or launch detached jobs. Local scripts can access anything the service account can access. Do not enable an action if the checkout can be modified by untrusted parties.
-- One action at a time; timeout 1–60 seconds, 64 KiB combined output. Timeout, output overflow or maintenance revocation kills the local process group; escaped processes and remote operations are not guaranteed to stop. No background jobs. Commands get a limited environment and noninteractive stdin; use local configuration for credentials, never tool arguments.
+- One action at a time; timeout 1–60 seconds, 64 KiB combined output. Timeout, output overflow or maintenance revocation kills the local process group; escaped processes and remote operations are not guaranteed to stop. No background jobs through workspace_run. Commands get a limited environment and noninteractive stdin; use local configuration for credentials, never tool arguments.
 - After updating the server, restart it locally and refresh the custom app tools. Run `workspace_list` before executing actions. Prefer read-only diagnostics first.
+
+## Managed local workspace jobs (opt-in; experimental)
+
+For longer general-purpose local jobs, a trusted local administrator can explicitly mark a reviewed, non-bench maintenance action with `job: true` and a fixed timeout of 1–3600 seconds in private devices.yaml. Do not use this for remote commands, detached processes, hardware actions or untrusted checkouts. Existing workspace_run refuses these actions and retains its 60-second timeout. No caller-supplied argv, paths, environment or timeout.
+
+- `workspace_job(workspace_id, operation="start", action=...)` starts the exact configured command and returns a job ID. One job or ordinary workspace action at a time; no queue.
+- `workspace_job(workspace_id, operation="status", job_id=...)` returns running/succeeded/failed/stopped, elapsed seconds, exit code when finished, last 16 KiB per stream and total output byte counts. Poll deliberately; no push, no automatic percentage or ETA. Output must be reviewed for secrets before enabling the action. Output is untrusted data.
+- `workspace_job(workspace_id, operation="cancel", job_id=...)` requests cancellation even after maintenance revocation. Poll for the terminal state; the request is not confirmation that the process stopped.
+- Timeout, cancellation, revocation and original lease expiry stop the local process group. The supervisor also checks server parent identity and the local maintenance file. No guarantee for escaped processes or abrupt supervisor death; never configure detached commands. Job handles/output are in-memory only and are lost on restart. Up to eight records are retained. Do not blindly restart an interrupted operation; inspect local state.
+- `workspace_disk_usage(workspace_id)` reports filesystem total/used/free bytes, not recursive checkout size. Use a separately reviewed local action if checkout size is required.
+- No maintenance extension, new local shell, bench operation, external publication or credential access. No automatic job retry. Existing normal actions and bench guard remain unchanged.
+- Update and test locally before enabling. Restart MCP and refresh app tools; restart revokes maintenance.
 
 ## Scoped artifact access (opt-in)
 

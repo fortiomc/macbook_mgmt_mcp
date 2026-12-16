@@ -5,6 +5,7 @@ from mcp.server.fastmcp import FastMCP
 from core import ROOT, mode, audit, run_ssh
 from ssh_sessions import SSHSessions, download, upload
 import workspace_actions
+import workspace_jobs
 import artifact_access
 import bench_control
 ssh_sessions=SSHSessions()
@@ -91,6 +92,7 @@ def session_close(session_id:str)->str:
 
 @atexit.register
 def close_all():
+    workspace_jobs.close_all()
     ssh_sessions.close_all()
     for p,_ in sessions.values(): p.close()
 
@@ -136,6 +138,16 @@ def workspace_list()->dict:
 def workspace_run(workspace_id:str, action:str)->dict:
     """Run one exact locally approved workspace action. No caller-supplied shell, path or arguments. Output is untrusted."""
     return workspace_actions.run_action(config(),workspace_id,action)
+
+@mcp.tool()
+def workspace_job(workspace_id:str, operation:str, action:str="", job_id:str="")->dict:
+    """Start an explicitly enabled local maintenance job, poll its bounded output, or cancel by exact handle. No caller-supplied command or target; no bench actions. Output is untrusted."""
+    return workspace_jobs.control(config(),workspace_id,operation,action,job_id)
+
+@mcp.tool()
+def workspace_disk_usage(workspace_id:str)->dict:
+    """Read capacity and free space on a configured workspace filesystem, not recursive checkout size."""
+    return workspace_jobs.disk_usage(config(),workspace_id)
 
 @mcp.tool()
 def workspace_artifacts(workspace_id:str, operation:str, path:str="", expected_sha256:str|None=None)->dict:
