@@ -66,6 +66,7 @@ def job(operation, **kwargs):
 def wait_terminal(handle, timeout):
     deadline = time.monotonic() + timeout
     seen = set()
+    running_progress = set()
     while time.monotonic() < deadline:
         result = job("status", job_id=handle)
         for line in result["stdout_tail"].splitlines():
@@ -73,7 +74,8 @@ def wait_terminal(handle, timeout):
                 print(line, flush=True)
                 seen.add(line)
         if result["state"] != "running":
-            return result, seen
+            return result, seen, running_progress
+        running_progress.update(seen)
         time.sleep(0.5)
     raise RuntimeError("No terminal state observed within polling budget")
 
@@ -90,7 +92,7 @@ def run_fixture(action, cancel=False):
             require(before["state"] == "running", "Cancel fixture not running")
             request = job("cancel", job_id=handle)
             require(request["cancel_requested"] is True, "Cancel not acknowledged")
-        result, seen = wait_terminal(handle, 15 if cancel else 70)
+        result, seen, running_progress = wait_terminal(handle, 15 if cancel else 70)
         terminal = True
         require(not result["audit_failed"], "Audit failure")
         if cancel:
@@ -99,12 +101,15 @@ def run_fixture(action, cancel=False):
         else:
             require(result["state"] == "succeeded" and result["exit_code"] == 0,
                     "Completion not confirmed")
+            require(bool(running_progress), "No intermediate progress observed")
             require(seen == {f"Phase {i}/6" for i in range(1, 7)} and
                     "DONE" in result["stdout_tail"].splitlines(),
                     "Missing synthetic output")
         print(f"PASS: {action}, state={result['state']}, "
               f"elapsed={result['elapsed_seconds']}s, exit={result['exit_code']}")
     finally:
+        if handle is None:
+            print("WARNING: start handle unavailable; do not retry without local inspection", file=sys.stderr)
         if handle and not terminal:
             try:
                 state = job("status", job_id=handle)
