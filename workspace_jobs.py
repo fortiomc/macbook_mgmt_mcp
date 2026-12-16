@@ -157,7 +157,7 @@ def _run(job, process):
         with job.lock:
             job.exit_code = process.returncode
             job.reason = reason
-            job.audit_failed = audit_failed
+            job.audit_failed = job.audit_failed or audit_failed
             job.finished = time.monotonic()
             job.state = ("stopped" if reason else
                          "succeeded" if process.returncode == 0 else "failed")
@@ -238,8 +238,12 @@ def control(config, workspace_id, operation, action="", job_id=""):
         if job is None or job.workspace_id != workspace_id:
             raise KeyError("Unknown job ID for this workspace")
         if operation == "cancel" and job.snapshot()["state"] == "running":
-            core.audit("workspace_job_cancel", workspace_id, {"job_id": job.id})
             job.cancel.set()
+            try:
+                core.audit("workspace_job_cancel", workspace_id, {"job_id": job.id})
+            except Exception:
+                with job.lock:
+                    job.audit_failed = True
     return job.snapshot()
 
 
