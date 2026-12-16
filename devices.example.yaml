@@ -29,11 +29,6 @@ workspaces: {}
 #         mode: maintenance
 #         argv: [/usr/bin/make, test]
 #         timeout: 60
-#       long_local_task:
-#         mode: maintenance
-#         job: true
-#         argv: [/absolute/path/to/reviewed-local-script]
-#         timeout: 1800
 # Optional mapping inside a configured workspace:
 #     artifact_store:
 #       client: /absolute/path/to/artifact-client
