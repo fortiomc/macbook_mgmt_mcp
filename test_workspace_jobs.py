@@ -1,5 +1,7 @@
 import json
 import pathlib
+import subprocess
+import os
 import sys
 import tempfile
 import time
@@ -131,6 +133,38 @@ class ManagedJobTests(unittest.TestCase):
         self.spec["mode"] = "readonly"
         with self.assertRaises(PermissionError):
             self.start()
+
+    def test_audit_failure_does_not_block_cancel(self):
+        key = self.start("import time; time.sleep(8)")
+        with patch.object(core, "audit", side_effect=OSError("audit unavailable")):
+            request = jobs.control(self.config, "demo", "cancel", job_id=key)
+            self.assertTrue(request["cancel_requested"])
+        result = self.wait(key)
+        self.assertEqual(result["stopped_reason"], "cancelled")
+        self.assertTrue(result["audit_failed"])
+
+    def test_supervisor_parent_loss(self):
+        first = self.root / "started"
+        late = self.root / "late"
+        child = ("import time; from pathlib import Path; "
+                 "Path('started').touch(); time.sleep(1.5); Path('late').touch()")
+        launcher = (
+            "import os, subprocess, sys, time, pathlib; "
+            "subprocess.Popen([sys.executable, sys.argv[1], '--supervise', str(os.getpid()), "
+            "'5', sys.argv[2], sys.argv[3], sys.executable, '-c', sys.argv[4]], "
+            "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, "
+            "start_new_session=True); "
+            "deadline=time.monotonic()+2;\n"
+            "while not pathlib.Path('started').exists() and time.monotonic()<deadline: time.sleep(.05)\n"
+            "sys.exit(0 if pathlib.Path('started').exists() else 2)"
+        )
+        result = subprocess.run([sys.executable, "-c", launcher, jobs.__file__,
+                                 str(core.maintenance_expiry()), str(self.root), child],
+                                cwd=self.root, timeout=4)
+        self.assertEqual(result.returncode, 0)
+        self.assertTrue(first.exists())
+        time.sleep(1.8)
+        self.assertFalse(late.exists(), "Child continued after supervisor parent disappeared")
 
     def test_invalid_timeout_and_disk_scope(self):
         self.spec["timeout"] = jobs.MAX_TIMEOUT + 1
